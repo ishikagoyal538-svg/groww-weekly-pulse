@@ -170,10 +170,26 @@ def _smtp_config():
     return {"host": host, "port": port, "user": user, "password": password, "from_email": from_email}
 
 
+def _smtp_config_error():
+    """Return a short message indicating which SMTP variable is missing (for Railway / .env)."""
+    missing = []
+    if not (os.environ.get("SMTP_HOST") or "").strip():
+        missing.append("SMTP_HOST")
+    if not (os.environ.get("SMTP_USER") or "").strip():
+        missing.append("SMTP_USER")
+    raw = os.environ.get("SMTP_PASSWORD")
+    if not raw or not _normalize_smtp_password(raw):
+        missing.append("SMTP_PASSWORD")
+    if not missing:
+        return None
+    return "SMTP not configured: missing %s. Set them in Railway Variables (or in .env locally)." % ", ".join(missing)
+
+
 def _send_email_smtp(to_addresses, subject, body_text):
     cfg = _smtp_config()
     if not cfg:
-        return False, "SMTP not configured. Add SMTP_HOST, SMTP_USER, SMTP_PASSWORD to .env (in project root)."
+        msg = _smtp_config_error() or "SMTP not configured. Add SMTP_HOST, SMTP_USER, SMTP_PASSWORD."
+        return False, msg
     to_list = [e.strip() for e in to_addresses if e.strip()]
     if not to_list:
         return False, "No recipient addresses"
@@ -230,6 +246,21 @@ def send_email():
     if ok:
         return jsonify({"success": True, "message": msg})
     return jsonify({"success": False, "message": msg}), 400
+
+
+@app.route("/api/smtp-status")
+def smtp_status():
+    """Return whether SMTP is configured and which vars are missing (for Railway debugging)."""
+    err = _smtp_config_error()
+    missing = []
+    if err:
+        if "SMTP_HOST" in err:
+            missing.append("SMTP_HOST")
+        if "SMTP_USER" in err:
+            missing.append("SMTP_USER")
+        if "SMTP_PASSWORD" in err:
+            missing.append("SMTP_PASSWORD")
+    return jsonify({"smtpConfigured": _smtp_config() is not None, "missing": missing, "message": err})
 
 
 if __name__ == "__main__":
