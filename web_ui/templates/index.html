@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Groww – Weekly Review Pulse</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f1419; color: #e6edf3; max-width: 900px; margin: 0 auto; padding: 2rem; }
+    h1 { font-size: 1.75rem; }
+    .subtitle { color: #8b9eb5; margin-bottom: 1.5rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 2rem; }
+    button { padding: 0.65rem 1.25rem; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: #3fb950; color: #0d1117; }
+    .btn-secondary { background: #243044; color: #e6edf3; }
+    .card { background: #1a2332; border-radius: 10px; padding: 1.25rem; margin-bottom: 1.25rem; border: 1px solid rgba(255,255,255,0.06); }
+    .card h2 { font-size: 0.9rem; color: #8b9eb5; text-transform: uppercase; margin: 0 0 0.75rem 0; }
+    .body { white-space: pre-wrap; }
+    .empty { color: #8b9eb5; font-style: italic; }
+    input[type="text"] { padding: 0.5rem 0.75rem; border-radius: 8px; border: 1px solid #243044; background: #0f1419; color: #e6edf3; min-width: 220px; }
+    #toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%); padding: 0.75rem 1.25rem; border-radius: 8px; z-index: 100; opacity: 0; transition: opacity 0.2s; }
+    #toast.show { opacity: 1; }
+    #toast.success { background: #238636; color: #fff; }
+    #toast.error { background: #f85149; color: #fff; }
+  </style>
+</head>
+<body>
+  <h1>Groww – Weekly Review Pulse</h1>
+  <p class="subtitle">Turn Play Store reviews into a one-page pulse: themes, quotes, action ideas.</p>
+  <div class="actions">
+    <button type="button" class="btn-primary" id="runAll">Run full pipeline</button>
+    <button type="button" class="btn-secondary" id="extract">1. Fetch reviews</button>
+    <button type="button" class="btn-secondary" id="generateNote">2. Generate weekly note</button>
+    <button type="button" class="btn-secondary" id="draftEmail">3. Create email draft</button>
+  </div>
+  <div class="card">
+    <h2>Reviews (<span id="reviewsCount">—</span>)</h2>
+    <div id="reviewsPlaceholder" class="body empty">Load reviews to see sample.</div>
+    <div id="reviewsTableWrap" style="display:none;"><table id="reviewsTable" style="width:100%; font-size:0.9rem;"></table></div>
+  </div>
+  <div class="card">
+    <h2>Weekly note</h2>
+    <div id="weeklyNotePlaceholder" class="body empty">Generate the note to see themes, quotes, action ideas.</div>
+    <div id="weeklyNoteContent" class="body" style="display:none;"></div>
+  </div>
+  <div class="card">
+    <h2>Email draft</h2>
+    <div id="emailPlaceholder" class="body empty">Create email draft first.</div>
+    <div id="emailContent" class="body" style="display:none; white-space:pre-wrap;"></div>
+    <div id="sendEmailSection" style="display:none; margin-top:1rem; padding-top:1rem; border-top:1px solid rgba(255,255,255,0.08);">
+      <p style="margin:0 0 0.5rem 0; color:#8b9eb5; font-size:0.9rem;">Send to email (comma-separated)</p>
+      <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
+        <input type="text" id="sendToEmail" placeholder="you@company.com" />
+        <button type="button" class="btn-secondary" id="copyDraftBtn">Copy draft</button>
+        <button type="button" class="btn-primary" id="sendSmtpBtn">Send via SMTP</button>
+      </div>
+    </div>
+  </div>
+  <div id="toast" aria-live="polite"></div>
+  <script>
+    var api = function(path, opts) { opts = opts || {}; return fetch(path, { headers: { 'Accept': 'application/json' }, ...opts }).then(function(r) { return r.json(); }); };
+    var post = function(path) { return api(path, { method: 'POST' }); };
+    function toast(msg, type) { type = type || 'success'; var el = document.getElementById('toast'); el.textContent = msg; el.className = 'show ' + type; setTimeout(function() { el.classList.remove('show'); }, 3500); }
+    function refresh() {
+      api('/api/status').then(function(st) {
+        document.getElementById('reviewsCount').textContent = st.reviewsCount != null ? st.reviewsCount : '—';
+        if (st.reviewsCount > 0) {
+          api('/api/reviews').then(function(r) {
+            var reviews = r.reviews || [];
+            if (reviews.length) {
+              document.getElementById('reviewsPlaceholder').style.display = 'none';
+              var wrap = document.getElementById('reviewsTableWrap');
+              wrap.style.display = 'block';
+              var tbl = document.getElementById('reviewsTable');
+              tbl.innerHTML = '<tr><th>Rating</th><th>Date</th><th>Text</th></tr>' + reviews.slice(0, 50).map(function(rev) {
+                return '<tr><td>' + (rev.rating || '—') + '</td><td>' + (rev.date || '').slice(0, 10) + '</td><td>' + (rev.text || '').slice(0, 120) + '</td></tr>';
+              }).join('');
+            }
+          });
+        }
+      });
+      api('/api/weekly-note').then(function(r) {
+        if (r.content) {
+          document.getElementById('weeklyNotePlaceholder').style.display = 'none';
+          var c = document.getElementById('weeklyNoteContent');
+          c.style.display = 'block';
+          c.textContent = r.content;
+        }
+      });
+      api('/api/email-draft').then(function(r) {
+        if (r.content) {
+          document.getElementById('emailPlaceholder').style.display = 'none';
+          var c = document.getElementById('emailContent');
+          c.style.display = 'block';
+          c.textContent = r.content;
+          document.getElementById('sendEmailSection').style.display = 'block';
+        }
+      });
+    }
+    document.getElementById('runAll').onclick = function() {
+      post('/api/run-all').then(function(res) {
+        if (res.success) { toast('Pipeline complete.'); refresh(); } else toast(res.message || 'Failed', 'error');
+      }).catch(function(e) { toast(e.message || 'Request failed', 'error'); });
+    };
+    document.getElementById('extract').onclick = function() {
+      post('/api/extract').then(function(res) {
+        if (res.success) { toast('Fetched ' + (res.reviewsCount || 0) + ' reviews.'); refresh(); } else toast(res.message || 'Failed', 'error');
+      });
+    };
+    document.getElementById('generateNote').onclick = function() {
+      post('/api/generate-note').then(function(res) {
+        if (res.success) { toast('Weekly note generated.'); refresh(); } else toast(res.message || 'Failed', 'error');
+      });
+    };
+    document.getElementById('draftEmail').onclick = function() {
+      post('/api/draft-email').then(function(res) {
+        if (res.success) { toast('Email draft created.'); refresh(); } else toast(res.message || 'Failed', 'error');
+      });
+    };
+    document.getElementById('copyDraftBtn').onclick = function() {
+      var c = document.getElementById('emailContent');
+      if (!c || !c.textContent) { toast('Create email draft first.', 'error'); return; }
+      navigator.clipboard.writeText(c.textContent).then(function() { toast('Draft copied.'); }).catch(function() { toast('Copy failed.', 'error'); });
+    };
+    document.getElementById('sendSmtpBtn').onclick = function() {
+      var to = document.getElementById('sendToEmail').value.trim();
+      if (!to) { toast('Enter recipient email.', 'error'); return; }
+      fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ to: to }) })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (data.success) toast(data.message || 'Sent.'); else toast(data.message || 'Send failed', 'error');
+        })
+        .catch(function(e) { toast(e.message || 'Request failed', 'error'); });
+    };
+    refresh();
+  </script>
+</body>
+</html>
